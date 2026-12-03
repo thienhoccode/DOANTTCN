@@ -1,4 +1,4 @@
-# Dữ liệu mẫu — SRS-TTTN-N13: Ứng dụng điều chỉnh hành vi dùng thiết bị di động bằng gamification và học máy tại biên
+# Dữ liệu mẫu — SRS-TTTN-N13: Ứng dụng theo dõi thời gian dùng thiết bị di động bằng gamification và học máy tại biên
 
 > Toàn bộ dữ liệu là giả lập, sinh bằng chương trình với hạt giống cố định. Không có người, tổ chức hay hệ thống thật.
 
