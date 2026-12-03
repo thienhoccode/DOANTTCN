@@ -1,0 +1,8 @@
+muc_tieu_phut_mac_dinh: 220
+diem: 'tong <= muc_tieu: 10 + (muc_tieu - tong) // 10; vuot: 0'
+nguong_du_du_lieu_ngay: 3
+khung_gio:
+  sang: 06-12
+  chieu: 12-18
+  toi: 18-23
+  khuya: 23-06
