@@ -5,22 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-// Các thực thể dữ liệu lưu trong SQLite cục bộ
-data class UsageLogEntity(
-    val date: String,           // Định dạng YYYY-MM-DD
-    val packageName: String,    // Mã gói ứng dụng
-    val appName: String,        // Tên hiển thị
-    val timeSlot: String,       // sang, chieu, toi, khuya
-    val minutes: Int
-)
-
-data class DailyScoreEntity(
-    val date: String,
-    val totalMinutes: Int,
-    val points: Int,
-    val reason: String
-)
-
+// Các thực thể dữ liệu (UsageLogEntity, DailyScoreEntity nằm trong Logic.kt)
 data class DailySuggestionEntity(
     val date: String,
     val content: String,
@@ -52,7 +37,7 @@ class LocalBehaviorDbHelper(context: Context) :
 
     companion object {
         const val DB_NAME = "habit_behavior_local.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -74,7 +59,8 @@ class LocalBehaviorDbHelper(context: Context) :
                 date TEXT PRIMARY KEY,
                 totalMinutes INTEGER NOT NULL,
                 points INTEGER NOT NULL,
-                reason TEXT NOT NULL
+                reason TEXT NOT NULL,
+                goalMinutes INTEGER NOT NULL DEFAULT 220
             )
             """.trimIndent()
         )
@@ -90,10 +76,9 @@ class LocalBehaviorDbHelper(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS usage_logs")
-        db.execSQL("DROP TABLE IF EXISTS daily_scores")
-        db.execSQL("DROP TABLE IF EXISTS daily_suggestions")
-        onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE daily_scores ADD COLUMN goalMinutes INTEGER NOT NULL DEFAULT 220")
+        }
     }
 
     fun insertLogs(logs: List<UsageLogEntity>) {
@@ -167,6 +152,7 @@ class LocalBehaviorDbHelper(context: Context) :
             put("totalMinutes", score.totalMinutes)
             put("points", score.points)
             put("reason", score.reason)
+            put("goalMinutes", score.goalMinutes)
         }
         writableDatabase.insertWithOnConflict("daily_scores", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -187,6 +173,14 @@ class LocalBehaviorDbHelper(context: Context) :
             }
         }
         return null
+    }
+
+    fun getGoalsByDate(): Map<String, Int> {
+        val map = mutableMapOf<String, Int>()
+        readableDatabase.rawQuery("SELECT date, goalMinutes FROM daily_scores", null).use {
+            while (it.moveToNext()) map[it.getString(0)] = it.getInt(1)
+        }
+        return map
     }
 
     fun insertSuggestion(suggestion: DailySuggestionEntity) {
@@ -336,4 +330,15 @@ class GoalPreferences(context: Context) {
     fun clearAll() {
         prefs.edit().clear().apply()
     }
+}
+
+// Trạng thái giữ lại sau khi xóa: mốc xóa (FR-08) và chế độ dữ liệu mẫu (NFR-03)
+class AppMeta(context: Context) {
+    private val prefs = context.getSharedPreferences("app_meta", Context.MODE_PRIVATE)
+    var clearedAt: Long
+        get() = prefs.getLong("cleared_at", 0L)
+        set(v) { prefs.edit().putLong("cleared_at", v).apply() }
+    var sampleMode: Boolean
+        get() = prefs.getBoolean("sample_mode", false)
+        set(v) { prefs.edit().putBoolean("sample_mode", v).apply() }
 }

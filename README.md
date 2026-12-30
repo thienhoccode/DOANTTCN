@@ -1,43 +1,24 @@
-# Dữ liệu mẫu — SRS-TTTN-N13: Ứng dụng theo dõi thời gian dùng thiết bị di động bằng gamification và học máy tại biên
+# Ứng dụng điều chỉnh hành vi dùng thiết bị di động bằng gamification và học máy tại biên
+SRS-TTTN-N13, Nhóm 13: Nguyễn Nhật Thiện (DH52301848), Nguyễn Văn Hoàng Cung (DH52300211).
 
-> Toàn bộ dữ liệu là giả lập, sinh bằng chương trình với hạt giống cố định. Không có người, tổ chức hay hệ thống thật.
+## Môi trường
+Android (Kotlin, Jetpack Compose); minSdk 26, targetSdk 33, compileSdk 37; AGP 9.2.1; Gradle 9.4.1; Kotlin 2.2.10; JDK 17 trở lên.
 
-## Mục đích
+## Dựng lại
+    git clone https://github.com/thienhoccode/DOANTTCN.git
+    cd DOANTTCN
+    ./gradlew testDebugUnitTest
+    ./gradlew assembleDebug
+    ./gradlew installDebug
+Mở ứng dụng, cấp quyền "Truy cập dữ liệu sử dụng". Tạo dữ liệu mẫu: Giới thiệu > Nạp dữ liệu mẫu (chỉ bản debug).
 
-Cung cấp tập sử dụng giả lập 14 ngày (6 ứng dụng hư cấu, 4 khung giờ) để cài sẵn làm dữ liệu huấn luyện/demo khi chưa có dữ liệu thật trên máy, quy tắc điểm, bộ câu gợi ý và đáp án điểm từng ngày.
+## Quy tắc điểm (FR-04)
+- Tổng phút <= mục tiêu: điểm = 10 + (mục tiêu - tổng) // 10. Ví dụ mục tiêu 220, dùng 205: 11 điểm.
+- Vượt mục tiêu: 0 điểm. Ví dụ dùng 222: 0 điểm.
+- Ngày cũ giữ mục tiêu đã áp dụng ngày đó; mục tiêu mới có hiệu lực từ lần mở sau.
 
-## Danh mục tệp
+## Gợi ý (FR-05, FR-06)
+Cần từ 3 ngày dữ liệu. Cây quyết định huấn luyện bằng `python ml/train.py` (scikit-learn) trên dữ liệu giả lập, sinh ra `GeneratedTree.kt`. Ứng dụng không khai báo quyền INTERNET.
 
-| Tệp | Nội dung | Phục vụ |
-|---|---|---|
-| `su_dung_14_ngay.csv` | 331 dòng: ngày × ứng dụng × khung giờ × phút | FR-02, FR-05, NFR-03 |
-| `su_dung_2_ngay_chua_du.csv` | Chỉ 2 ngày — để thử trạng thái 'chưa đủ dữ liệu' | FR-06 |
-| `quy_tac.yaml` | Mục tiêu 220 phút, công thức điểm, ngưỡng đủ dữ liệu = 3 ngày | FR-04, FR-06 |
-| `dap_an_diem_ngay.csv` | Tổng phút và điểm kỳ vọng mỗi ngày | FR-04 |
-| `cau_goi_y.csv` | 5 câu gợi ý với điều kiện kích hoạt | FR-06 |
-
-## Cách sử dụng
-
-1. Đóng gói su_dung_14_ngay.csv vào assets/ của ứng dụng; nút 'Nạp dữ liệu mẫu' (chỉ bản debug) ghi vào Room.
-2. Kiểm thử đơn vị computePoints với dap_an_diem_ngay.csv (14 ca).
-3. Huấn luyện mô hình ngoài máy trên đặc trưng tổng hợp (phút theo khung giờ, theo nhóm ứng dụng); kiểm tra gợi ý hiện trong ứng dụng.
-4. Nạp su_dung_2_ngay_chua_du.csv → màn hình gợi ý báo 'Chưa đủ dữ liệu'.
-5. Bấm xóa dữ liệu → màn hình trống (FR-08).
-
-## Kết quả mong đợi (đáp án để kiểm thử)
-
-| Kiểm tra | Kết quả mong đợi |
-|---|---|
-| Số ngày vượt mục tiêu (điểm 0) | 6 |
-| Điểm ngày đầu tiên | 11 (tổng 205 phút) |
-| Tập 2 ngày | Hiển thị 'Chưa đủ dữ liệu' |
-| Manifest | Không có android.permission.INTERNET |
-
-## Lưu ý
-
-- Tên gói com.lab.* là hư cấu.
-- Dữ liệu giả lập chỉ để demo; thử nghiệm với người thật cần đồng ý và chỉ trên máy của thành viên nhóm.
-
-## Sinh lại dữ liệu
-
-`python gen_data.py <thư mục đầu ra>` trong thư mục `_build` — cùng hạt giống cho cùng kết quả.
+## Dữ liệu
+Dữ liệu mẫu trong `du_lieu_mau/` là giả lập. Xóa dữ liệu trong ứng dụng cũng đặt mốc để không đọc lại dữ liệu cũ từ hệ điều hành.

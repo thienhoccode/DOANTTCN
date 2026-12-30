@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -23,6 +25,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val dbHelper = LocalBehaviorDbHelper(this)
         val goalPrefs = GoalPreferences(this)
+
+        // FR-03: chỉ áp dụng mục tiêu chờ khi mở mới, không áp dụng khi xoay màn hình
+        if (savedInstanceState == null) goalPrefs.applyPendingGoalOnStartup()
 
         setContent {
             MaterialTheme {
@@ -44,7 +49,7 @@ fun HabitBehaviorApp(dbHelper: LocalBehaviorDbHelper, goalPrefs: GoalPreferences
     var showDeleteDialog by remember { mutableStateOf(false) }
     var lastSyncTime by remember { mutableStateOf(AndroidUsageHelper.getCurrentTimeFormatted()) }
 
-    var activeGoal by remember { mutableIntStateOf(goalPrefs.applyPendingGoalOnStartup()) }
+    var activeGoal by remember { mutableIntStateOf(goalPrefs.getActiveGoal()) }
     var pendingGoal by remember { mutableStateOf(goalPrefs.getPendingGoal()) }
 
     var todayLogs by remember { mutableStateOf(dbHelper.getLogsByDate(todayStr)) }
@@ -52,13 +57,18 @@ fun HabitBehaviorApp(dbHelper: LocalBehaviorDbHelper, goalPrefs: GoalPreferences
     var todaySuggestion by remember { mutableStateOf(dbHelper.getSuggestionByDate(todayStr)) }
     var storedDaysCount by remember { mutableIntStateOf(dbHelper.getTotalStoredDaysCount()) }
 
+    val meta = remember { AppMeta(context) }
+    var sampleMode by remember { mutableStateOf(meta.sampleMode) }
+
     fun syncAndRefreshData() {
         hasPermission = AndroidUsageHelper.hasUsagePermission(context)
-        if (hasPermission) {
+        if (hasPermission && !meta.sampleMode) {
             val realLogs = AndroidUsageHelper.readRecentRealUsage(context, daysBack = 7)
             if (realLogs.isNotEmpty()) {
                 dbHelper.insertLogs(realLogs)
             }
+        }
+        if (hasPermission || meta.sampleMode) {
             recalculateAllScoresAndSuggestion(dbHelper, activeGoal, todayStr)
         }
         todayLogs = dbHelper.getLogsByDate(todayStr)
@@ -66,6 +76,18 @@ fun HabitBehaviorApp(dbHelper: LocalBehaviorDbHelper, goalPrefs: GoalPreferences
         todaySuggestion = dbHelper.getSuggestionByDate(todayStr)
         storedDaysCount = dbHelper.getTotalStoredDaysCount()
         lastSyncTime = AndroidUsageHelper.getCurrentTimeFormatted()
+    }
+
+    // NFR-03: nạp dữ liệu mẫu (chỉ bản debug), dời ngày để ngày cuối là hôm nay
+    fun loadSample(file: String) {
+        val rows = SampleData.parse(context.assets.open(file).bufferedReader().use { it.readText() })
+        val dates = rows.map { it.date }.distinct().sorted()
+        val shifted = dates.mapIndexed { i, d -> d to AndroidUsageHelper.getDateDaysAgo(dates.size - 1 - i) }.toMap()
+        dbHelper.clearAllTables()
+        meta.sampleMode = true
+        sampleMode = true
+        dbHelper.insertLogs(rows.map { it.copy(date = shifted.getValue(it.date)) })
+        syncAndRefreshData()
     }
 
     DisposableEffect(context) {
@@ -143,6 +165,11 @@ fun HabitBehaviorApp(dbHelper: LocalBehaviorDbHelper, goalPrefs: GoalPreferences
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
+            if (sampleMode) {
+                Text("ĐANG XEM DỮ LIỆU MẪU (giả lập) - bấm Xóa dữ liệu để thoát", color = Color(0xFFD97706))
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             when (selectedTab) {
                 0 -> StatisticsScreen(
                     hasPermission = hasPermission,
@@ -164,7 +191,8 @@ fun HabitBehaviorApp(dbHelper: LocalBehaviorDbHelper, goalPrefs: GoalPreferences
                 2 -> SuggestionScreen(suggestion = todaySuggestion)
                 3 -> AboutScreen(
                     storedDaysCount = storedDaysCount,
-                    onRequestDelete = { showDeleteDialog = true }
+                    onRequestDelete = { showDeleteDialog = true },
+                    onLoadSample = { loadSample(it) }
                 )
             }
         }
@@ -181,6 +209,9 @@ fun HabitBehaviorApp(dbHelper: LocalBehaviorDbHelper, goalPrefs: GoalPreferences
                         onClick = {
                             dbHelper.clearAllTables()
                             goalPrefs.clearAll()
+                            meta.clearedAt = System.currentTimeMillis()
+                            meta.sampleMode = false
+                            sampleMode = false
                             activeGoal = GoalPreferences.DEFAULT_GOAL
                             pendingGoal = null
                             todayLogs = emptyList()
@@ -204,16 +235,14 @@ fun recalculateAllScoresAndSuggestion(dbHelper: LocalBehaviorDbHelper, goal: Int
     val allLogs = dbHelper.getAllLogs()
     if (allLogs.isEmpty()) return
 
-    val groupedByDate = allLogs.groupBy { it.date }
-    val scoresList = mutableListOf<DailyScoreEntity>()
-
-    groupedByDate.forEach { (date, logs) ->
+    val oldGoals = dbHelper.getGoalsByDate()
+    val scoresList = allLogs.groupBy { it.date }.map { (date, logs) ->
         val total = logs.sumOf { it.minutes }
-        val pts = PointCalculator.computePoints(total, goal)
-        val reason = if (total <= goal) "Đạt mục tiêu" else "Vượt mục tiêu"
-        val scoreEntity = DailyScoreEntity(date, total, pts, reason)
-        dbHelper.insertScore(scoreEntity)
-        scoresList.add(scoreEntity)
+        // Ngày cũ giữ mục tiêu đã áp dụng lúc đó; chỉ hôm nay dùng mục tiêu hiện hành
+        val g = if (date == todayStr) goal else oldGoals[date] ?: goal
+        val reason = if (total <= g) "Đạt mục tiêu" else "Vượt mục tiêu"
+        DailyScoreEntity(date, total, PointCalculator.computePoints(total, g), reason, g)
+            .also { dbHelper.insertScore(it) }
     }
 
     val recent7Logs = allLogs.filter { it.date >= AndroidUsageHelper.getDateDaysAgo(6) }
@@ -498,7 +527,7 @@ fun SuggestionScreen(suggestion: DailySuggestionEntity?) {
                 Text("Phân tích hành vi trên thiết bị:", fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = suggestion?.content ?: "Chưa đủ dữ liệu (cần tối thiểu 3 ngày sử dụng thực tế để hệ thống phân tích).",
+                    text = suggestion?.content ?: EdgeDecisionTreeModel.NOT_ENOUGH,
                     style = MaterialTheme.typography.bodyLarge
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -515,15 +544,18 @@ fun SuggestionScreen(suggestion: DailySuggestionEntity?) {
 @Composable
 fun AboutScreen(
     storedDaysCount: Int,
-    onRequestDelete: () -> Unit
+    onRequestDelete: () -> Unit,
+    onLoadSample: (String) -> Unit
 ) {
-    Column {
+    val debuggable = LocalContext.current.applicationInfo.flags and
+        android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         Text("Thông tin ứng dụng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(8.dp))
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    "Ứng dụng theo dõi thời gian dùng thiết bị di động bằng gamification và học máy tại biên",
+                    "Ứng dụng điều chỉnh hành vi dùng thiết bị di động bằng gamification và học máy tại biên",
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -548,6 +580,10 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Xóa toàn bộ dữ liệu trên thiết bị")
+        }
+        if (debuggable) {
+            OutlinedButton(onClick = { onLoadSample("su_dung_14_ngay.csv") }) { Text("Nạp dữ liệu mẫu 14 ngày") }
+            OutlinedButton(onClick = { onLoadSample("su_dung_2_ngay_chua_du.csv") }) { Text("Nạp mẫu 2 ngày (chưa đủ)") }
         }
     }
 }
